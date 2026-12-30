@@ -1,0 +1,31 @@
+{
+  "name": "testin-ai-recruit-copilot",
+  "private": true,
+  "version": "1.0.0",
+  "description": "基于 AI 技术的低成本招聘自动化与智能跟踪落地方案在线可运行 Demo（企业微信群 × AI Agent × 腾讯智能表格仿真工作台）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 4173",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.469.0",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}
