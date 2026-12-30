@@ -1,21 +1,22 @@
 # ==============================================================================
 # RecruitAI 招聘自动化工作台 — 魔搭创空间 (ModelScope Studio) Docker 多阶段构建
-# 满足魔搭创空间规范：容器内固定监听 0.0.0.0:7860，且服务端零运行时依赖
+# 严格遵循魔搭免费 CPU 机型规范：Debian 系基础镜像 (node:20-slim) + 监听 0.0.0.0:7860
 # ==============================================================================
 
-# 阶段 1：前端打包构建（使用国内 npmmirror 镜像加速安装）
-FROM node:20-alpine AS builder
+# 阶段 1：前端打包构建（使用 Debian 系 node:20-slim 与国内 npmmirror 镜像加速）
+FROM node:20-slim AS builder
 WORKDIR /app
 
-COPY package.json package-lock.json* ./
+# 仅复制 package.json，避免跨平台 Windows lockfile 引发 Linux Rollup/esbuild 可选依赖缺失
+COPY package.json ./
 RUN npm config set registry https://registry.npmmirror.com && \
     npm install --no-audit --no-fund
 
 COPY . .
 RUN npm run build
 
-# 阶段 2：极简生产运行环境（仅保留编译产物与零依赖 Node 网关）
-FROM node:20-alpine AS runner
+# 阶段 2：极简生产运行环境（Debian 系 node:20-slim，仅保留编译产物与零依赖 Node 网关）
+FROM node:20-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
