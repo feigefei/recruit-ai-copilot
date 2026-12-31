@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   ClipboardList,
@@ -7,7 +7,6 @@ import {
   Link2,
   RefreshCw,
   Settings,
-  ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -27,14 +26,17 @@ import {
 import {
   analyzeMessageWithAi,
   computeNextTargetStage,
+  maskPhoneForPublicChat,
   pushToRealWeComWebhook,
 } from './aiEngine';
 import { SenderProfile, WeComChatPanel } from './components/WeComChatPanel';
 import { AiXRayPanel } from './components/AiXRayPanel';
 import { SmartSheetPanel } from './components/SmartSheetPanel';
 import { CollectionFormModal, SettingsModal } from './components/Modals';
+import { CandidateApplyPage } from './components/CandidateApplyPage';
 
 const STORAGE_KEY_SETTINGS = 'recruit_ai_copilot_settings_v1';
+const STORAGE_KEY_ROOM = 'recruit_ai_copilot_room_v1';
 
 const DEFAULT_SETTINGS: LlmSettings = {
   provider: 'bailian',
@@ -50,7 +52,31 @@ function nowHHMM(): string {
   return new Date().toTimeString().slice(0, 5);
 }
 
-export const App: React.FC = () => {
+function getOrCreateRoomId(): string {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlRoom = params.get('room')?.trim();
+    if (urlRoom) {
+      localStorage.setItem(STORAGE_KEY_ROOM, urlRoom);
+      return urlRoom;
+    }
+    const existing = localStorage.getItem(STORAGE_KEY_ROOM);
+    if (existing) return existing;
+    const generated = `R${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    localStorage.setItem(STORAGE_KEY_ROOM, generated);
+    return generated;
+  } catch {
+    return `R${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  }
+}
+
+const WorkbenchApp: React.FC = () => {
+  const [roomId] = useState<string>(() => getOrCreateRoomId());
+  const [syncedFormCount, setSyncedFormCount] = useState(0);
+  const seenSubmissionsRef = useRef<Set<string>>(new Set());
+  const isPublicGroupRef = useRef(true);
+  const candidatesRef = useRef<Candidate[]>(INITIAL_CANDIDATES);
+
   const [candidates, setCandidates] = useState<Candidate[]>(INITIAL_CANDIDATES);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>(INITIAL_LOGS);
   const [undoHistory, setUndoHistory] = useState<
@@ -68,6 +94,25 @@ export const App: React.FC = () => {
   const [hasServerKey, setHasServerKey] = useState(false);
   const [serverModelLabel, setServerModelLabel] = useState('');
   const [webhookToast, setWebhookToast] = useState<string | null>(null);
+
+  const applyUrl = useMemo(() => {
+    try {
+      const u = new URL(window.location.href);
+      u.search = `?mode=apply&room=${encodeURIComponent(roomId)}`;
+      u.hash = '';
+      return u.toString();
+    } catch {
+      return `/?mode=apply&room=${encodeURIComponent(roomId)}`;
+    }
+  }, [roomId]);
+
+  useEffect(() => {
+    isPublicGroupRef.current = isPublicGroup;
+  }, [isPublicGroup]);
+
+  useEffect(() => {
+    candidatesRef.current = candidates;
+  }, [candidates]);
 
   const [llmSettings, setLlmSettings] = useState<LlmSettings>(() => {
     try {
@@ -96,22 +141,166 @@ export const App: React.FC = () => {
     } catch {}
   };
 
-  const maybeSyncRealWeCom = async (markdownText: string) => {
+  const maybeSyncRealWeCom = useCallback(async (markdownText: string) => {
     if (!llmSettings.autoSyncWebhook || !llmSettings.wecomWebhookUrl.trim()) return;
     const res = await pushToRealWeComWebhook(llmSettings.wecomWebhookUrl, markdownText);
     if (res.ok) {
       setWebhookToast('✅ 已同步推送卡片至真实企业微信群');
       setTimeout(() => setWebhookToast(null), 3200);
     }
-  };
+  }, [llmSettings.autoSyncWebhook, llmSettings.wecomWebhookUrl]);
 
-  const clearRowFlashLater = (targetId: string) => {
+  const clearRowFlashLater = useCallback((targetId: string) => {
     setTimeout(() => {
       setCandidates((prev) =>
         prev.map((c) => (c.id === targetId ? { ...c, justUpdated: false } : c))
       );
-    }, 3000);
-  };
+    }, 3200);
+  }, []);
+
+  // Poll real-time submissions from standalone candidate form link (?mode=apply&room=xxx)
+  useEffect(() => {
+    let active = true;
+    const poll = async () => {
+      try {
+        const resp = await fetch(`/api/submissions?room=${encodeURIComponent(roomId)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!active || !data?.ok || !Array.isArray(data.submissions)) return;
+
+        // Process oldest unseen first so chat order stays chronological
+        const unseen = [...data.submissions]
+          .reverse()
+          .filter((sub: any) => !seenSubmissionsRef.current.has(`${sub.submissionId}:${sub.submittedAt}`));
+
+        if (unseen.length === 0) return;
+
+        for (const sub of unseen) {
+          seenSubmissionsRef.current.add(`${sub.submissionId}:${sub.submittedAt}`);
+          setSyncedFormCount((c) => c + 1);
+
+          const snapshot = candidatesRef.current;
+          const existing = snapshot.find((c) => c.phone === sub.phone);
+          const wasUpdated = Boolean(existing);
+          const maxNum = snapshot.reduce((mx, item) => {
+            const n = parseInt(item.id.replace(/\D/g, ''), 10);
+            return Number.isFinite(n) && n > mx ? n : mx;
+          }, 113);
+          const assignedId = existing ? existing.id : `C${maxNum + 1}`;
+
+          const nextCandidates: Candidate[] = existing
+            ? snapshot.map((c) =>
+                c.id === existing.id
+                  ? {
+                      ...c,
+                      name: sub.name,
+                      age: sub.age,
+                      university: sub.university,
+                      education: sub.education,
+                      position: sub.position,
+                      expectedSalary: sub.expectedSalary || c.expectedSalary,
+                      skills: sub.skills?.length ? sub.skills : c.skills,
+                      evaluationSummary:
+                        sub.selfIntro || `求职者通过表单链接重新更新了基本信息（${sub.university}·${sub.education}）`,
+                      updatedAt: nowHHMM(),
+                      justUpdated: true,
+                    }
+                  : c
+              )
+            : [
+                {
+                  id: assignedId,
+                  name: sub.name,
+                  phone: sub.phone,
+                  age: sub.age || 23,
+                  university: sub.university,
+                  education: sub.education || '本科',
+                  position: sub.position,
+                  stage: '简历初筛',
+                  result: '待评估',
+                  expectedSalary: sub.expectedSalary || '面议',
+                  nextInterviewTime: '待HR初筛约面',
+                  interviewer: '林HR',
+                  channel: '企微收集表',
+                  feedbackHours: null,
+                  isOverdue24h: false,
+                  evaluationSummary:
+                    sub.selfIntro ||
+                    `求职者通过独立应聘表单链接自助填报入库${sub.resumeFileName ? `（含简历《${sub.resumeFileName}》）` : ''}`,
+                  skills: sub.skills?.length ? sub.skills : ['表单投递'],
+                  updatedAt: nowHHMM(),
+                  justUpdated: true,
+                },
+                ...snapshot,
+              ];
+
+          candidatesRef.current = nextCandidates;
+          setCandidates(nextCandidates);
+          clearRowFlashLater(assignedId);
+
+          setAuditLogs((prev) => [
+            {
+              logId: `LOG-${1004 + prev.length}`,
+              timestamp: nowHHMM(),
+              candidateId: assignedId,
+              candidateName: sub.name,
+              position: sub.position,
+              actionType: '收集表入库',
+              fromState: wasUpdated ? '手机号去重更新' : '求职者独立表单链接',
+              toState: '简历初筛 (待评估)',
+              operator: '求职者自助填表',
+              feedbackLatency: '实时 (跨端同步)',
+              summary: `${sub.university}·${sub.education}（${sub.age}岁）通过表单链接自助提交`,
+            },
+            ...prev,
+          ]);
+
+          const phoneText = isPublicGroupRef.current
+            ? `${maskPhoneForPublicChat(sub.phone)} (大群脱敏，表内已存完整11位)`
+            : sub.phone;
+
+          const botText =
+            `📋 **收到求职者「表单链接」实时新投递**｜已自动写入《候选人主档案表》：\n` +
+            `• 候选人：**${sub.name}** (#${assignedId} · ${sub.university} · ${sub.education} · ${sub.age}岁)\n` +
+            `• 应聘岗位：**${sub.position}**｜手机：${phoneText}\n` +
+            `• 技术栈：${(sub.skills || ['表单投递']).join(' / ')}\n` +
+            `• 状态：已自动排入 **简历初筛** 队列（手机/新标签页提交已跨端同步）`;
+
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `msg-sub-${sub.submissionId}-${Date.now()}`,
+              senderRole: 'bot',
+              senderName: '招聘AI小助手',
+              timestamp: nowHHMM(),
+              text: botText,
+              cardMeta: {
+                quickActions: [
+                  {
+                    label: `✅ ${sub.name}初筛通过，约明天下午2点一面`,
+                    sendText: `@小助手 ${sub.name} ${sub.position} 简历初筛通过，约明天下午两点一面`,
+                  },
+                ],
+              },
+            },
+          ]);
+
+          setWebhookToast(`🎉 收到求职者表单投递：${sub.name}（${sub.position}），已自动入表！`);
+          setTimeout(() => setWebhookToast(null), 4500);
+          maybeSyncRealWeCom(`### 📋 求职者表单链接自动建档\n${botText}`);
+        }
+      } catch {
+        // Ignore transient polling failures
+      }
+    };
+
+    poll();
+    const timer = window.setInterval(poll, 2500);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [roomId, clearRowFlashLater, maybeSyncRealWeCom]);
 
   // Handle Collection Form Submission (Channel 2: 腾讯智能表格收集表)
   const handleFormCreateCandidate = (newCandData: Omit<Candidate, 'id' | 'updatedAt' | 'justUpdated'>) => {
@@ -561,6 +750,9 @@ export const App: React.FC = () => {
     setSessionDraft(null);
     setLatestTrace(null);
     setUndoHistory([]);
+    seenSubmissionsRef.current.clear();
+    setSyncedFormCount(0);
+    fetch(`/api/submissions?room=${encodeURIComponent(roomId)}`, { method: 'DELETE' }).catch(() => {});
   };
 
   const isLiveConfigured = Boolean(llmSettings.apiKey.trim() || hasServerKey);
@@ -603,7 +795,12 @@ export const App: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-xs"
           >
             <ClipboardList className="w-3.5 h-3.5" />
-            收集表建档模拟
+            求职者表单链接 / 收集表
+            {syncedFormCount > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/25 text-[10px] font-mono">
+                +{syncedFormCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -700,10 +897,34 @@ export const App: React.FC = () => {
       <CollectionFormModal
         open={formModalOpen}
         onClose={() => setFormModalOpen(false)}
+        applyUrl={applyUrl}
+        roomId={roomId}
+        syncedFormCount={syncedFormCount}
         onSubmitCandidate={handleFormCreateCandidate}
       />
     </div>
   );
+};
+
+export const App: React.FC = () => {
+  const { isApplyMode, urlRoom } = useMemo(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const apply = params.get('mode') === 'apply' || window.location.pathname === '/apply';
+      return {
+        isApplyMode: apply,
+        urlRoom: params.get('room')?.trim() || 'default',
+      };
+    } catch {
+      return { isApplyMode: false, urlRoom: 'default' };
+    }
+  }, []);
+
+  if (isApplyMode) {
+    return <CandidateApplyPage room={urlRoom} />;
+  }
+
+  return <WorkbenchApp />;
 };
 
 export default App;

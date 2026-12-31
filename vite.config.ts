@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { handleAiRequest } from './api/ai.js';
 import { handleWebhookRequest } from './api/webhook.js';
+import { handleSubmissionsRequest } from './api/submissions.js';
 
 function readJsonBody(req: any): Promise<any> {
   return new Promise((resolve) => {
@@ -41,6 +42,16 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use('/api/webhook', async (req, res) => {
             const body = req.method === 'POST' ? await readJsonBody(req) : {};
             const result = await handleWebhookRequest(req.method, body);
+            res.statusCode = result.status;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify(result.json));
+          });
+
+          server.middlewares.use('/api/submissions', async (req, res) => {
+            const urlObj = new URL(req.url || '/', 'http://localhost');
+            const query = Object.fromEntries(urlObj.searchParams.entries());
+            const body = req.method === 'POST' ? await readJsonBody(req) : {};
+            const result = await handleSubmissionsRequest(req.method, body, query);
             res.statusCode = result.status;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.end(JSON.stringify(result.json));

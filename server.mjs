@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleAiRequest } from './api/ai.js';
 import { handleWebhookRequest } from './api/webhook.js';
+import { handleSubmissionsRequest } from './api/submissions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -134,6 +135,24 @@ const server = http.createServer(async (req, res) => {
     }
 
     const result = await handleAiRequest(req.method, body);
+    res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(result.json));
+    return;
+  }
+
+  if (pathname === '/api/submissions') {
+    let body = {};
+    if (req.method === 'POST') {
+      try {
+        body = await readBody(req);
+      } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: '请求体格式异常' }));
+        return;
+      }
+    }
+    const query = Object.fromEntries(urlObj.searchParams.entries());
+    const result = await handleSubmissionsRequest(req.method, body, query);
     res.writeHead(result.status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(result.json));
     return;

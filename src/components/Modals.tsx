@@ -1,5 +1,21 @@
-import React, { useState } from 'react';
-import { CheckCircle2, KeyRound, Link2, Loader2, Send, ShieldCheck, Sparkles, UserPlus, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  KeyRound,
+  Link2,
+  Loader2,
+  QrCode,
+  Radio,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { Candidate, LlmProviderId, LlmSettings } from '../types';
 import { PROVIDER_CONFIGS, STANDARD_POSITIONS } from '../mockData';
 import { pushToRealWeComWebhook } from '../aiEngine';
@@ -286,10 +302,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 interface CollectionFormModalProps {
   open: boolean;
   onClose: () => void;
+  applyUrl: string;
+  roomId: string;
+  syncedFormCount: number;
   onSubmitCandidate: (data: Omit<Candidate, 'id' | 'updatedAt' | 'justUpdated'>) => void;
 }
 
-export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({ open, onClose, onSubmitCandidate }) => {
+export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({
+  open,
+  onClose,
+  applyUrl,
+  roomId,
+  syncedFormCount,
+  onSubmitCandidate,
+}) => {
+  const [tab, setTab] = useState<'share' | 'quick'>('share');
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copied, setCopied] = useState(false);
+
   const [name, setName] = useState('周明轩');
   const [phone, setPhone] = useState('13980215207');
   const [age, setAge] = useState(23);
@@ -299,15 +329,44 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({ open, 
   const [expectedSalary, setExpectedSalary] = useState('300/天');
   const [skills, setSkills] = useState('Python, AI Agent, Dify, RAG, Prompt工程');
 
+  useEffect(() => {
+    if (!open || !applyUrl) return;
+    QRCode.toDataURL(applyUrl, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((url) => setQrDataUrl(url))
+      .catch(() => {});
+  }, [open, applyUrl]);
+
   if (!open) return null;
+
+  const handleCopyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(applyUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    } catch {
+      // Fallback for restricted iframe clipboard permissions
+      const input = document.createElement('input');
+      input.value = applyUrl;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2200);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     onSubmitCandidate({
       name: name.trim(),
-      phone: phone.trim() || '138****0000',
-      age: Number(age) || 25,
+      phone: phone.trim().replace(/\D/g, '') || '13800000000',
+      age: Number(age) || 23,
       university: university.trim() || '未知院校',
       education,
       position,
@@ -319,7 +378,7 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({ open, 
       channel: '企微收集表',
       feedbackHours: null,
       isOverdue24h: false,
-      evaluationSummary: `候选人通过腾讯智能表格「收集表」自助投递建档`,
+      evaluationSummary: `候选人通过应聘表单链接自助填报建档`,
       skills: skills
         .split(/[,，/]/)
         .map((s) => s.trim())
@@ -330,13 +389,15 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({ open, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 animate-fade-in-up">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 animate-fade-in-up">
         <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <UserPlus className="w-5 h-5" />
             <div>
-              <h3 className="font-semibold text-sm">腾讯智能表格 · 原生「应聘收集表」模拟</h3>
-              <p className="text-[11px] text-emerald-100">校招投递 / 到面扫码自助填写，提交后零人工直接自动入表</p>
+              <h3 className="font-semibold text-sm">求职者应聘表单链接 & 原生收集表</h3>
+              <p className="text-[11px] text-emerald-100">
+                发链接/扫码让求职者自助填写，提交后 2 秒内自动同步入表并推送企微群
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="text-emerald-100 hover:text-white">
@@ -344,112 +405,209 @@ export const CollectionFormModal: React.FC<CollectionFormModalProps> = ({ open, 
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">候选人姓名 *</label>
-              <input
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
-              />
+        {/* Mode Tabs */}
+        <div className="px-5 pt-3 bg-slate-50 border-b border-slate-200 flex gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('share')}
+            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition inline-flex items-center gap-1.5 ${
+              tab === 'share'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            方式一：分享真实表单链接 / 扫码填表
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('quick')}
+            className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition inline-flex items-center gap-1.5 ${
+              tab === 'quick'
+                ? 'border-emerald-600 text-emerald-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            方式二：页内快速模拟提交
+          </button>
+        </div>
+
+        {tab === 'share' ? (
+          <div className="p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800">
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <Radio className="w-3.5 h-3.5 text-emerald-600 animate-pulse" />
+                实时监听通道已开启（工作台 #{roomId}）
+              </span>
+              <span className="font-mono text-[11px] bg-white px-2 py-0.5 rounded border border-emerald-200">
+                已跨端接收 {syncedFormCount} 份
+              </span>
             </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">手机号 (主键防重) *</label>
-              <input
-                required
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
-              />
+
+            {/* Shareable Link Box */}
+            <div className="space-y-1.5">
+              <label className="block font-semibold text-slate-700">
+                求职者专属应聘表单链接（发给面试者或在新标签页打开实测）：
+              </label>
+              <div className="flex gap-2">
+                <input
+                  readOnly
+                  value={applyUrl}
+                  onFocus={(e) => e.target.select()}
+                  className="flex-1 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 text-slate-700 font-mono text-[11px] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyLink}
+                  className="px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-medium inline-flex items-center gap-1 shrink-0 transition"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? '已复制' : '复制链接'}
+                </button>
+              </div>
+            </div>
+
+            {/* QR Code + Step Walkthrough */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center p-4 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div className="flex flex-col items-center justify-center">
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="求职者扫码填表二维码"
+                    className="w-40 h-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xs"
+                  />
+                ) : (
+                  <div className="w-40 h-40 rounded-xl bg-slate-200 animate-pulse" />
+                )}
+                <span className="mt-2 text-[11px] font-medium text-slate-600">手机微信扫码即可填写</span>
+              </div>
+
+              <div className="space-y-2.5 text-[11px] text-slate-600 leading-relaxed">
+                <div className="font-semibold text-slate-800 text-xs">🎯 跨端闭环演示体验：</div>
+                <p>1. 点击下方按钮<strong>新标签页打开</strong>，或直接用手机扫左侧二维码；</p>
+                <p>2. 填写姓名、手机、院校、求职岗位（也可在表单里直接上传 PDF 简历 AI 自动填表）；</p>
+                <p>3. 提交后回到本工作台，<strong>2 秒内自动写入右侧智能表格</strong>、刷新转化漏斗并在左侧企微群推送通知！</p>
+                <a
+                  href={applyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-xs"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  在新标签页打开求职者表单
+                </a>
+              </div>
             </div>
           </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">候选人姓名 *</label>
+                <input
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">手机号 (11位主键防重) *</label>
+                <input
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none font-mono"
+                />
+              </div>
+            </div>
 
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2">
-              <label className="block font-medium text-slate-700 mb-1">毕业院校 *</label>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="col-span-2">
+                <label className="block font-medium text-slate-700 mb-1">毕业院校 *</label>
+                <input
+                  required
+                  value={university}
+                  onChange={(e) => setUniversity(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">最高学历</label>
+                <select
+                  value={education}
+                  onChange={(e) => setEducation(e.target.value as any)}
+                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none bg-white"
+                >
+                  <option value="本科">本科</option>
+                  <option value="硕士">硕士</option>
+                  <option value="博士">博士</option>
+                  <option value="大专">大专</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">年龄</label>
+                <input
+                  type="number"
+                  value={age}
+                  onChange={(e) => setAge(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">应聘岗位 *</label>
+                <select
+                  value={position}
+                  onChange={(e) => setPosition(e.target.value)}
+                  className="w-full px-2 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none bg-white"
+                >
+                  {STANDARD_POSITIONS.map((pos) => (
+                    <option key={pos} value={pos}>
+                      {pos}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">期望薪资</label>
+                <input
+                  value={expectedSalary}
+                  onChange={(e) => setExpectedSalary(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block font-medium text-slate-700 mb-1">核心技术栈关键词</label>
               <input
-                required
-                value={university}
-                onChange={(e) => setUniversity(e.target.value)}
+                value={skills}
+                onChange={(e) => setSkills(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
               />
             </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">最高学历</label>
-              <select
-                value={education}
-                onChange={(e) => setEducation(e.target.value as any)}
-                className="w-full px-2.5 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none bg-white"
+
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
               >
-                <option value="本科">本科</option>
-                <option value="硕士">硕士</option>
-                <option value="博士">博士</option>
-                <option value="大专">大专</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">年龄</label>
-              <input
-                type="number"
-                value={age}
-                onChange={(e) => setAge(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">应聘岗位 *</label>
-              <select
-                value={position}
-                onChange={(e) => setPosition(e.target.value)}
-                className="w-full px-2 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none bg-white"
+                取消
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
               >
-                {STANDARD_POSITIONS.map((pos) => (
-                  <option key={pos} value={pos}>
-                    {pos}
-                  </option>
-                ))}
-              </select>
+                提交收集表并自动入库
+              </button>
             </div>
-            <div>
-              <label className="block font-medium text-slate-700 mb-1">期望薪资</label>
-              <input
-                value={expectedSalary}
-                onChange={(e) => setExpectedSalary(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block font-medium text-slate-700 mb-1">核心技术栈关键词</label>
-            <input
-              value={skills}
-              onChange={(e) => setSkills(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          <div className="pt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 hover:bg-slate-50"
-            >
-              取消
-            </button>
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-xs"
-            >
-              提交收集表并自动入库
-            </button>
-          </div>
-        </form>
+          </form>
+        )}
       </div>
     </div>
   );
