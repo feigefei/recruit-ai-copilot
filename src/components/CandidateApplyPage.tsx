@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
-  ArrowLeft,
   CheckCircle2,
   ClipboardCheck,
   FileUp,
   Loader2,
+  Lock,
   Send,
   ShieldCheck,
   Sparkles,
@@ -184,17 +184,6 @@ export const CandidateApplyPage: React.FC<CandidateApplyPageProps> = ({ room }) 
     }
   };
 
-  const backToWorkbenchUrl = (() => {
-    try {
-      const u = new URL(window.location.href);
-      u.search = room && room !== 'default' ? `?room=${encodeURIComponent(room)}` : '';
-      if (u.pathname === '/apply') u.pathname = '/';
-      return u.toString();
-    } catch {
-      return '/';
-    }
-  })();
-
   if (submittedRecord) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-emerald-50 via-slate-50 to-teal-50 flex items-center justify-center p-4">
@@ -205,16 +194,16 @@ export const CandidateApplyPage: React.FC<CandidateApplyPageProps> = ({ room }) 
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-900">
-                {submittedRecord.isDuplicateUpdate ? '应聘信息已更新同步！' : '应聘信息提交成功！'}
+                {submittedRecord.isDuplicateUpdate ? '您的应聘信息已更新成功！' : '投递成功，感谢您的申请！'}
               </h1>
-              <p className="text-xs text-slate-500 mt-1.5">
-                您的档案已零人工实时同步至 <strong>腾讯智能表格《候选人主档案表》</strong>，并已自动通知 HR 招聘协同群。
+              <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
+                您的应聘信息已安全提交至招聘团队。HR 将在 <strong>1~3 个工作日</strong> 内完成初筛并与您联系，请保持手机畅通。
               </p>
             </div>
 
             <div className="bg-slate-50 rounded-xl p-4 text-left text-xs space-y-2 border border-slate-200/80">
               <div className="flex justify-between">
-                <span className="text-slate-500">提交单号</span>
+                <span className="text-slate-500">投递回执编号</span>
                 <span className="font-mono font-semibold text-slate-800">{submittedRecord.submissionId}</span>
               </div>
               <div className="flex justify-between">
@@ -235,31 +224,17 @@ export const CandidateApplyPage: React.FC<CandidateApplyPageProps> = ({ room }) 
               </div>
             </div>
 
-            <div className="pt-2 flex flex-col sm:flex-row gap-2.5 justify-center">
+            <div className="pt-2 space-y-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  setSubmittedRecord(null);
-                  setName('');
-                  setPhone('');
-                  setUniversity('');
-                  setExpectedSalary('');
-                  setSkillsText('');
-                  setSelfIntro('');
-                  setResumeFileName(null);
-                  setParseNotice(null);
-                }}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition"
+                onClick={() => setSubmittedRecord(null)}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition"
               >
-                继续填报另一位候选人
+                发现信息有误？返回修改我的填报内容
               </button>
-              <a
-                href={backToWorkbenchUrl}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                返回 HR 工作台查看实时入表
-              </a>
+              <p className="text-[11px] text-slate-400">
+                信息确认无误后，您可以直接关闭当前页面
+              </p>
             </div>
           </div>
         </div>
@@ -278,14 +253,15 @@ export const CandidateApplyPage: React.FC<CandidateApplyPageProps> = ({ room }) 
                 <ClipboardCheck className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h1 className="font-bold text-base sm:text-lg">候选人应聘信息收集表</h1>
+                <h1 className="font-bold text-base sm:text-lg">在线应聘信息登记表</h1>
                 <p className="text-[11px] sm:text-xs text-emerald-100">
-                  腾讯智能表格 · 应聘信息自动建档通道（填写提交后秒级入库）
+                  请如实填写您的基本求职信息，支持上传简历快速自动填写
                 </p>
               </div>
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-mono shrink-0">
-              频道 #{room}
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] shrink-0">
+              <Lock className="w-3 h-3" />
+              隐私加密投递
             </span>
           </div>
         </div>
@@ -361,7 +337,7 @@ export const CandidateApplyPage: React.FC<CandidateApplyPageProps> = ({ room }) 
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1.5">
-                  2. 手机号（11位，主键防重） <span className="text-rose-500">*</span>
+                  2. 手机号码 <span className="text-rose-500">*</span>
                 </label>
                 <input
                   required
@@ -493,17 +469,14 @@ export const CandidateApplyPage: React.FC<CandidateApplyPageProps> = ({ room }) 
                 className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition shadow-md disabled:opacity-50"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {submitting ? '正在同步至腾讯智能表格...' : '提交应聘信息（实时入库）'}
+                {submitting ? '正在提交应聘信息...' : '提交应聘信息'}
               </button>
 
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <div className="flex items-center justify-center text-[11px] text-slate-400">
                 <span className="inline-flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                  手机号与薪资仅限 HR 权限列查看，大群自动脱敏
+                  您的个人简历与联系方式仅用于本次招聘评估，受企业数据隐私保护规范严格保密
                 </span>
-                <a href={backToWorkbenchUrl} className="text-emerald-600 hover:underline font-medium">
-                  返回 HR 招聘工作台
-                </a>
               </div>
             </div>
           </form>
